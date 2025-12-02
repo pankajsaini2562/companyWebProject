@@ -1,0 +1,1306 @@
+// Prisma Schema for CRM + HR + Accounting + WFH Management System
+// Database: PostgreSQL
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum UserRole {
+  ADMIN
+  HR
+  EMPLOYEE
+  ACCOUNTS
+  PARTNER
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  PROPOSAL
+  NEGOTIATION
+  WON
+  LOST
+  ON_HOLD
+  CONVERTED
+}
+
+enum LeadSource {
+  WEBSITE
+  REFERRAL
+  COLD_CALL
+  EMAIL_CAMPAIGN
+  SOCIAL_MEDIA
+  PARTNER
+  ADVERTISEMENT
+  EVENT
+  OTHER
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  HALF_DAY
+  LATE
+  ON_LEAVE
+  WFH
+}
+
+enum LeaveType {
+  CASUAL
+  SICK
+  EARNED
+  UNPAID
+  MATERNITY
+  PATERNITY
+  COMPENSATORY
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum PayrollStatus {
+  DRAFT
+  PROCESSED
+  PAID
+  ON_HOLD
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+enum ExpenseStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REIMBURSED
+}
+
+enum PaymentMode {
+  CASH
+  CHEQUE
+  BANK_TRANSFER
+  UPI
+  CARD
+  ONLINE
+}
+
+enum TransactionType {
+  DEBIT
+  CREDIT
+}
+
+enum NotificationType {
+  EMAIL
+  WHATSAPP
+  SMS
+  IN_APP
+  PUSH
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+  READ
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+  REOPENED
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum DocumentType {
+  AADHAR
+  PAN
+  PASSPORT
+  DRIVING_LICENSE
+  VOTER_ID
+  RESUME
+  DEGREE
+  CONTRACT
+  AGREEMENT
+  INVOICE
+  QUOTATION
+  OTHER
+}
+
+enum GSTType {
+  CGST
+  SGST
+  IGST
+}
+
+// ============================================================================
+// AUTHENTICATION & USER MANAGEMENT
+// ============================================================================
+
+model User {
+  id               String     @id @default(uuid())
+  email            String     @unique
+  password         String
+  firstName        String
+  lastName         String
+  phone            String?
+  profileImage     String?
+  role             UserRole   @default(EMPLOYEE)
+  status           UserStatus @default(ACTIVE)
+  emailVerified    Boolean    @default(false)
+  lastLogin        DateTime?
+  failedLoginCount Int        @default(0)
+
+  // Refresh token for JWT
+  refreshToken    String?
+  refreshTokenExp DateTime?
+
+  // Relations
+  employee           Employee?
+  createdLeads       Lead[]         @relation("LeadOwner")
+  assignedLeads      Lead[]         @relation("LeadAssignee")
+  createdClients     Client[]       @relation("ClientOwner")
+  assignedClients    Client[]       @relation("ClientAssignee")
+  createdQuotations  Quotation[]    @relation("QuotationOwner")
+  tasks              Task[]
+  followups          Followup[]
+  sentMessages       Chat[]         @relation("MessageSender")
+  receivedMessages   Chat[]         @relation("MessageReceiver")
+  notifications      Notification[]
+  auditLogs          AuditLog[]
+  createdInvoices    Invoice[]
+  createdExpenses    Expense[]
+  tickets            Ticket[]
+  departmentsManaged Department[]   @relation("DepartmentHead")
+  branchesManaged    Branch[]       @relation("BranchManager")
+  organizedMeetings  Meeting[]      @relation("MeetingOrganizer")
+  attendingMeetings  Meeting[]      @relation("MeetingAttendees")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([email])
+  @@index([role])
+  @@index([status])
+  @@map("users")
+}
+
+model Role {
+  id          String       @id @default(uuid())
+  name        String       @unique
+  description String?
+  permissions Permission[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String  @id @default(uuid())
+  name        String  @unique
+  description String?
+  resource    String // e.g., 'leads', 'employees', 'invoices'
+  action      String // e.g., 'create', 'read', 'update', 'delete'
+
+  roles Role[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([resource, action])
+  @@map("permissions")
+}
+
+model Department {
+  id          String  @id @default(uuid())
+  name        String  @unique
+  description String? @db.Text
+  headId      String?
+  head        User?   @relation("DepartmentHead", fields: [headId], references: [id])
+
+  employees Employee[]
+
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([name])
+  @@map("departments")
+}
+
+model Branch {
+  id   String @id @default(uuid())
+  name String @unique
+  code String @unique
+  type String @default("BRANCH") // BRANCH, FRANCHISE, HEADQUARTERS
+
+  address String? @db.Text
+  city    String?
+  state   String?
+  country String? @default("India")
+  pincode String?
+
+  phone String?
+  email String?
+
+  managerId String?
+  manager   User?   @relation("BranchManager", fields: [managerId], references: [id])
+
+  employees Employee[]
+
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([code])
+  @@index([type])
+  @@map("branches")
+}
+
+// ============================================================================
+// CRM MODULE
+// ============================================================================
+
+model Lead {
+  id             String     @id @default(uuid())
+  leadNumber     String     @unique
+  name           String
+  email          String?
+  phone          String
+  alternatePhone String?
+  company        String?
+  designation    String?
+  source         LeadSource
+  status         LeadStatus @default(NEW)
+  assignedToId   String?
+  assignedTo     User?      @relation("LeadAssignee", fields: [assignedToId], references: [id])
+  createdById    String
+  createdBy      User       @relation("LeadOwner", fields: [createdById], references: [id])
+
+  // Lead details
+  address     String?
+  city        String?
+  state       String?
+  country     String?
+  pincode     String?
+  website     String?
+  description String? @db.Text
+
+  // Business details
+  estimatedValue    Decimal?  @db.Decimal(15, 2)
+  probability       Int? // 0-100
+  expectedCloseDate DateTime?
+  actualCloseDate   DateTime?
+
+  // Conversion tracking
+  convertedToClientId String? @unique
+  convertedToClient   Client? @relation("LeadConverted", fields: [convertedToClientId], references: [id])
+
+  // Pipeline stage
+  stageId String?
+  stage   PipelineStage? @relation("LeadStage", fields: [stageId], references: [id])
+
+  // Additional info
+  notes String?  @db.Text
+  tags  String[] @default([])
+
+  // Relations
+  followups  Followup[]
+  tasks      Task[]
+  documents  LeadDocument[]
+  quotations Quotation[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([assignedToId])
+  @@index([createdById])
+  @@index([source])
+  @@map("leads")
+}
+
+model Client {
+  id             String  @id @default(uuid())
+  companyName    String
+  contactPerson  String
+  email          String  @unique
+  phone          String
+  alternatePhone String?
+
+  // Address
+  address String?
+  city    String?
+  state   String?
+  country String? @default("India")
+  pincode String?
+
+  // Business details
+  industry  String? // TECHNOLOGY, FINANCE, HEALTHCARE, etc.
+  website   String?
+  gstNumber String?
+  panNumber String?
+
+  // Status
+  status String @default("PROSPECT") // ACTIVE, INACTIVE, PROSPECT, FORMER
+
+  description String? @db.Text
+
+  // Relations
+  convertedFromLead Lead?   @relation("LeadConverted")
+  assignedToId      String?
+  assignedTo        User?   @relation("ClientAssignee", fields: [assignedToId], references: [id])
+  createdById       String
+  createdBy         User    @relation("ClientOwner", fields: [createdById], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([email])
+  @@index([status])
+  @@index([industry])
+  @@index([assignedToId])
+  @@index([createdById])
+  @@map("clients")
+}
+
+model Followup {
+  id     String @id @default(uuid())
+  leadId String
+  lead   Lead   @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  type    String // CALL, EMAIL, MEETING, VISIT
+  subject String
+  notes   String? @db.Text
+
+  scheduledAt DateTime?
+  completedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([leadId])
+  @@index([userId])
+  @@map("followups")
+}
+
+model Task {
+  id           String  @id @default(uuid())
+  title        String
+  description  String? @db.Text
+  leadId       String?
+  lead         Lead?   @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  assignedToId String
+  assignedTo   User    @relation(fields: [assignedToId], references: [id])
+
+  priority TaskPriority @default(MEDIUM)
+  status   TaskStatus   @default(TODO)
+
+  dueDate     DateTime?
+  completedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([leadId])
+  @@index([assignedToId])
+  @@index([status])
+  @@map("tasks")
+}
+
+model LeadDocument {
+  id     String @id @default(uuid())
+  leadId String
+  lead   Lead   @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  type     DocumentType
+  fileName String
+  filePath String
+  fileSize Int
+  mimeType String
+
+  // AI verification
+  isVerified Boolean @default(false)
+  isBlurry   Boolean @default(false)
+  aiScore    Float?
+
+  uploadedAt DateTime @default(now())
+
+  @@index([leadId])
+  @@map("lead_documents")
+}
+
+// ============================================================================
+// HR MODULE
+// ============================================================================
+
+model Employee {
+  id     String @id @default(uuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  employeeCode  String      @unique
+  departmentId  String?
+  department    Department? @relation(fields: [departmentId], references: [id])
+  designation   String
+  dateOfJoining DateTime
+  dateOfBirth   DateTime?
+
+  // Personal details
+  gender        String?
+  bloodGroup    String?
+  maritalStatus String?
+  fatherName    String?
+  motherName    String?
+
+  // Contact details
+  permanentAddress String? @db.Text
+  currentAddress   String? @db.Text
+  emergencyContact String?
+  emergencyName    String?
+
+  // Bank details
+  bankName      String?
+  accountNumber String?
+  ifscCode      String?
+  panNumber     String?
+  aadharNumber  String?
+
+  // Salary details
+  basicSalary     Decimal? @db.Decimal(15, 2)
+  hra             Decimal? @db.Decimal(15, 2)
+  otherAllowances Decimal? @db.Decimal(15, 2)
+
+  // Employment details
+  reportingManagerId String?
+  branchId           String?
+  branch             Branch? @relation(fields: [branchId], references: [id])
+
+  isActive Boolean   @default(true)
+  exitDate DateTime?
+
+  // Relations
+  attendance       Attendance[]
+  leaves           Leave[]
+  payrolls         Payroll[]
+  performance      Performance[]
+  workLogs         WorkLog[]
+  dailyReports     DailyReport[]
+  remoteAttendance RemoteAttendance[]
+  trainings        EmployeeTraining[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([employeeCode])
+  @@index([departmentId])
+  @@index([branchId])
+  @@map("employees")
+}
+
+model Attendance {
+  id         String   @id @default(uuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  date   DateTime         @db.Date
+  status AttendanceStatus
+
+  checkIn  DateTime?
+  checkOut DateTime?
+
+  // GPS & Photo verification
+  checkInLat    Float?
+  checkInLong   Float?
+  checkInPhoto  String?
+  checkOutLat   Float?
+  checkOutLong  Float?
+  checkOutPhoto String?
+
+  workHours Float?
+  overtime  Float?
+
+  notes String? @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([employeeId, date])
+  @@index([employeeId])
+  @@index([date])
+  @@map("attendance")
+}
+
+model Leave {
+  id         String   @id @default(uuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  type   LeaveType
+  status LeaveStatus @default(PENDING)
+
+  fromDate DateTime @db.Date
+  toDate   DateTime @db.Date
+  days     Float
+
+  reason     String    @db.Text
+  approvedBy String?
+  approvedAt DateTime?
+  rejectedBy String?
+  rejectedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([employeeId])
+  @@index([status])
+  @@map("leaves")
+}
+
+model Payroll {
+  id         String   @id @default(uuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  month Int // 1-12
+  year  Int
+
+  basicSalary     Decimal @db.Decimal(15, 2)
+  hra             Decimal @default(0) @db.Decimal(15, 2)
+  travelAllowance Decimal @default(0) @db.Decimal(15, 2)
+  otherAllowances Decimal @default(0) @db.Decimal(15, 2)
+
+  deductions Decimal @default(0) @db.Decimal(15, 2)
+  tax        Decimal @default(0) @db.Decimal(15, 2)
+
+  grossSalary Decimal @db.Decimal(15, 2)
+  netSalary   Decimal @db.Decimal(15, 2)
+
+  status PayrollStatus @default(DRAFT)
+  paidOn DateTime?
+
+  remarks String? @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([employeeId, month, year])
+  @@index([employeeId])
+  @@index([status])
+  @@map("payroll")
+}
+
+model Performance {
+  id         String   @id @default(uuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  reviewPeriod String // Q1-2024, H1-2024, etc.
+
+  kpiScore Float?
+  rating   Float? // 1-5
+
+  strengths    String? @db.Text
+  improvements String? @db.Text
+  goals        String? @db.Text
+
+  reviewedBy String?
+  reviewDate DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([employeeId])
+  @@map("performance")
+}
+
+// ============================================================================
+// ACCOUNTING MODULE
+// ============================================================================
+
+model Invoice {
+  id            String     @id @default(uuid())
+  invoiceNumber String     @unique
+  quotationId   String?    @unique
+  quotation     Quotation? @relation("QuotationConversion", fields: [quotationId], references: [id])
+  leadId        String?
+  clientName    String
+  clientEmail   String?
+  clientPhone   String?
+  clientAddress String?    @db.Text
+
+  status InvoiceStatus @default(DRAFT)
+
+  items InvoiceItem[]
+
+  subtotal Decimal @db.Decimal(15, 2)
+  cgst     Decimal @default(0) @db.Decimal(15, 2)
+  sgst     Decimal @default(0) @db.Decimal(15, 2)
+  igst     Decimal @default(0) @db.Decimal(15, 2)
+  discount Decimal @default(0) @db.Decimal(15, 2)
+  total    Decimal @db.Decimal(15, 2)
+
+  dueDate  DateTime?
+  paidDate DateTime?
+
+  notes String? @db.Text
+
+  createdById String
+  createdBy   User   @relation(fields: [createdById], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([createdById])
+  @@index([quotationId])
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id        String  @id @default(uuid())
+  invoiceId String
+  invoice   Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  description String
+  quantity    Int
+  rate        Decimal @db.Decimal(15, 2)
+  amount      Decimal @db.Decimal(15, 2)
+
+  @@index([invoiceId])
+  @@map("invoice_items")
+}
+
+model Quotation {
+  id              String  @id @default(uuid())
+  quotationNumber String  @unique
+  leadId          String?
+  lead            Lead?   @relation(fields: [leadId], references: [id])
+
+  clientName    String
+  clientEmail   String?
+  clientPhone   String?
+  clientAddress String? @db.Text
+
+  items QuotationItem[]
+
+  subtotal Decimal @db.Decimal(15, 2)
+  cgst     Decimal @default(0) @db.Decimal(15, 2)
+  sgst     Decimal @default(0) @db.Decimal(15, 2)
+  igst     Decimal @default(0) @db.Decimal(15, 2)
+  discount Decimal @default(0) @db.Decimal(15, 2)
+  total    Decimal @db.Decimal(15, 2)
+
+  validUntil DateTime?
+
+  status String @default("SENT") // DRAFT, SENT, ACCEPTED, REJECTED, EXPIRED, CONVERTED
+
+  notes String? @db.Text
+
+  createdById String
+  createdBy   User   @relation("QuotationOwner", fields: [createdById], references: [id])
+
+  convertedInvoice Invoice? @relation("QuotationConversion")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([leadId])
+  @@index([status])
+  @@index([createdById])
+  @@map("quotations")
+}
+
+model QuotationItem {
+  id          String    @id @default(uuid())
+  quotationId String
+  quotation   Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+
+  description String
+  quantity    Int
+  rate        Decimal @db.Decimal(15, 2)
+  amount      Decimal @db.Decimal(15, 2)
+
+  @@index([quotationId])
+  @@map("quotation_items")
+}
+
+model Expense {
+  id          String  @id @default(uuid())
+  category    String
+  amount      Decimal @db.Decimal(15, 2)
+  description String  @db.Text
+
+  expenseDate DateTime @db.Date
+
+  status ExpenseStatus @default(PENDING)
+
+  receipt String?
+
+  submittedById String
+  submittedBy   User   @relation(fields: [submittedById], references: [id])
+
+  approvedBy String?
+  approvedAt DateTime?
+
+  paidOn DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([submittedById])
+  @@index([status])
+  @@map("expenses")
+}
+
+model Transaction {
+  id     String          @id @default(uuid())
+  type   TransactionType
+  amount Decimal         @db.Decimal(15, 2)
+
+  mode PaymentMode
+
+  description String @db.Text
+
+  fromAccount String?
+  toAccount   String?
+
+  reference String?
+
+  transactionDate DateTime @db.Date
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([type])
+  @@index([transactionDate])
+  @@map("transactions")
+}
+
+model Ledger {
+  id          String @id @default(uuid())
+  accountName String
+
+  debit   Decimal @default(0) @db.Decimal(15, 2)
+  credit  Decimal @default(0) @db.Decimal(15, 2)
+  balance Decimal @db.Decimal(15, 2)
+
+  description String? @db.Text
+  reference   String?
+
+  entryDate DateTime @db.Date
+
+  createdAt DateTime @default(now())
+
+  @@index([accountName])
+  @@index([entryDate])
+  @@map("ledger")
+}
+
+model GSTReport {
+  id    String @id @default(uuid())
+  month Int // 1-12
+  year  Int
+
+  gstType GSTType
+
+  sales     Decimal @default(0) @db.Decimal(15, 2)
+  purchases Decimal @default(0) @db.Decimal(15, 2)
+
+  taxCollected Decimal @default(0) @db.Decimal(15, 2)
+  taxPaid      Decimal @default(0) @db.Decimal(15, 2)
+
+  netGST Decimal @db.Decimal(15, 2)
+
+  filedOn DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([month, year, gstType])
+  @@map("gst_reports")
+}
+
+// ============================================================================
+// WFH MODULE
+// ============================================================================
+
+model RemoteAttendance {
+  id         String   @id @default(uuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  date DateTime @db.Date
+
+  checkIn  DateTime
+  checkOut DateTime?
+
+  // Device & IP tracking
+  ipAddress  String?
+  deviceInfo String?
+
+  // Screenshot/activity tracking
+  screenshots String[] @default([])
+
+  workHours Float?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([employeeId, date])
+  @@index([employeeId])
+  @@map("remote_attendance")
+}
+
+model WorkLog {
+  id         String   @id @default(uuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  date DateTime @db.Date
+
+  task        String
+  description String @db.Text
+
+  hoursSpent Float
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([employeeId])
+  @@index([date])
+  @@map("work_logs")
+}
+
+model DailyReport {
+  id         String   @id @default(uuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  date DateTime @db.Date
+
+  tasksCompleted  String  @db.Text
+  tasksInProgress String? @db.Text
+  blockers        String? @db.Text
+  planForTomorrow String? @db.Text
+
+  submittedAt DateTime @default(now())
+
+  @@unique([employeeId, date])
+  @@index([employeeId])
+  @@map("daily_reports")
+}
+
+model WFHProductivity {
+  id         String   @id @default(uuid())
+  employeeId String
+  date       DateTime @db.Date
+
+  tasksCompleted Int
+  hoursWorked    Float
+
+  // AI prediction scores
+  productivityScore Float?
+
+  createdAt DateTime @default(now())
+
+  @@unique([employeeId, date])
+  @@index([employeeId])
+  @@map("wfh_productivity")
+}
+
+// ============================================================================
+// COMMUNICATION MODULE
+// ============================================================================
+
+model Chat {
+  id         String @id @default(uuid())
+  senderId   String
+  sender     User   @relation("MessageSender", fields: [senderId], references: [id])
+  receiverId String
+  receiver   User   @relation("MessageReceiver", fields: [receiverId], references: [id])
+
+  message String @db.Text
+
+  isRead Boolean   @default(false)
+  readAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([senderId])
+  @@index([receiverId])
+  @@map("chats")
+}
+
+model Notification {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  type   NotificationType
+  status NotificationStatus @default(PENDING)
+
+  title   String
+  message String @db.Text
+
+  data Json? // Additional metadata
+
+  sentAt DateTime?
+  readAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([status])
+  @@map("notifications")
+}
+
+model Ticket {
+  id           String @id @default(uuid())
+  ticketNumber String @unique
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  subject     String
+  description String @db.Text
+
+  priority TicketPriority @default(MEDIUM)
+  status   TicketStatus   @default(OPEN)
+
+  category String?
+
+  assignedTo String?
+
+  resolvedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@map("tickets")
+}
+
+// ============================================================================
+// ADMIN & SYSTEM
+// ============================================================================
+
+model SystemSettings {
+  id    String @id @default(uuid())
+  key   String @unique
+  value String @db.Text
+
+  updatedAt DateTime @updatedAt
+
+  @@map("system_settings")
+}
+
+model AuditLog {
+  id     String  @id @default(uuid())
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  action     String // CREATE, UPDATE, DELETE, LOGIN, LOGOUT
+  resource   String // leads, employees, invoices, etc.
+  resourceId String?
+
+  changes Json? // Before/after data
+
+  ipAddress String?
+  userAgent String?
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([resource])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model Suggestion {
+  id          String  @id @default(uuid())
+  type        String // CUSTOMER, PARTNER, STAFF
+  category    String? // FEATURE_REQUEST, BUG_REPORT, IMPROVEMENT, OTHER
+  title       String
+  description String  @db.Text
+
+  submittedBy String
+
+  status        String    @default("PENDING") // PENDING, APPROVED, REJECTED, IMPLEMENTED
+  adminComments String?   @db.Text
+  reviewedBy    String?
+  reviewedAt    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([type])
+  @@index([status])
+  @@map("suggestions")
+}
+
+model ActivityLog {
+  id       String @id @default(uuid())
+  userId   String
+  userName String
+
+  action      String // Specific action performed
+  module      String // CRM, HR, ACCOUNTING, etc.
+  description String @db.Text
+
+  metadata Json? // Additional data
+
+  ipAddress String?
+  userAgent String?
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([module])
+  @@index([createdAt])
+  @@map("activity_logs")
+}
+
+model APIIntegration {
+  id        String  @id @default(uuid())
+  name      String  @unique
+  type      String // WHATSAPP, EMAIL, SMS, STORAGE, PAYMENT
+  isEnabled Boolean @default(false)
+
+  config Json // Encrypted credentials and settings
+
+  lastTested DateTime?
+  testStatus String? // SUCCESS, FAILED
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("api_integrations")
+}
+
+model Backup {
+  id       String @id @default(uuid())
+  fileName String
+  filePath String
+  fileSize Int
+
+  status String @default("IN_PROGRESS") // IN_PROGRESS, COMPLETED, FAILED
+
+  createdBy String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("backups")
+}
+
+// ============================================================================
+// TRAINING & DEVELOPMENT
+// ============================================================================
+
+model TrainingResource {
+  id          String  @id @default(uuid())
+  title       String
+  description String? @db.Text
+
+  type     String // VIDEO, PDF, ARTICLE, QUIZ
+  filePath String?
+  url      String?
+
+  category String
+
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("training_resources")
+}
+
+model EmployeeTraining {
+  id         String   @id @default(uuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  trainingName String
+
+  startDate DateTime
+  endDate   DateTime?
+
+  status String @default("IN_PROGRESS") // IN_PROGRESS, COMPLETED
+
+  score Float?
+
+  certificate String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([employeeId])
+  @@map("employee_training")
+}
+
+// ============================================================================
+// RECRUITMENT MODULE
+// ============================================================================
+
+model JobPosting {
+  id               String    @id @default(uuid())
+  title            String
+  department       String
+  location         String
+  employmentType   String // FULL_TIME, PART_TIME, CONTRACT, INTERNSHIP
+  experience       String
+  description      String    @db.Text
+  requirements     String    @db.Text
+  responsibilities String    @db.Text
+  salary           String?
+  benefits         String?   @db.Text
+  status           String    @default("DRAFT") // DRAFT, OPEN, CLOSED
+  openings         Int       @default(1)
+  deadline         DateTime?
+
+  applications Application[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([department])
+  @@map("job_postings")
+}
+
+model Application {
+  id           String     @id @default(uuid())
+  jobPostingId String
+  jobPosting   JobPosting @relation(fields: [jobPostingId], references: [id], onDelete: Cascade)
+
+  candidateName  String
+  email          String
+  phone          String
+  resume         String
+  coverLetter    String? @db.Text
+  experience     Float   @default(0)
+  currentCompany String?
+  expectedSalary String?
+
+  status        String    @default("APPLIED") // APPLIED, SCREENING, INTERVIEW_SCHEDULED, INTERVIEWED, OFFER, REJECTED, WITHDRAWN, HIRED
+  notes         String?   @db.Text
+  interviewDate DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([jobPostingId])
+  @@index([status])
+  @@index([email])
+  @@map("applications")
+}
+
+// ============================================================================
+// PIPELINE MODULE
+// ============================================================================
+
+model PipelineStage {
+  id          String  @id @default(uuid())
+  name        String  @unique
+  description String? @db.Text
+  order       Int     @default(0)
+  color       String? // Hex color
+  probability Int     @default(0) // Win probability %
+  isActive    Boolean @default(true)
+
+  leads Lead[] @relation("LeadStage")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([order])
+  @@map("pipeline_stages")
+}
+
+// ============================================================================
+// MEETINGS MODULE
+// ============================================================================
+
+model Meeting {
+  id          String  @id @default(uuid())
+  title       String
+  description String? @db.Text
+  type        String  @default("ONLINE") // ONLINE, IN_PERSON, PHONE
+  status      String  @default("SCHEDULED") // SCHEDULED, COMPLETED, CANCELLED, RESCHEDULED
+
+  startTime DateTime
+  endTime   DateTime
+  location  String?
+
+  organizerId String
+  organizer   User   @relation("MeetingOrganizer", fields: [organizerId], references: [id])
+  attendees   User[] @relation("MeetingAttendees")
+
+  leadId   String?
+  clientId String?
+
+  agenda String? @db.Text
+  notes  String? @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizerId])
+  @@index([startTime])
+  @@index([status])
+  @@map("meetings")
+}
